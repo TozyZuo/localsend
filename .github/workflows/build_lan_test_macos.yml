@@ -12,8 +12,12 @@ jobs:
   macos-intel:
     runs-on: macos-15-intel
     timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v6
+      - name: Check Xcode
+        run: xcodebuild -version
       - uses: flutter-actions/setup-flutter@v4
         with:
           version: "3.41.9"
@@ -33,7 +37,7 @@ jobs:
         working-directory: app
         run: |
           config="$RUNNER_TEMP/lan-test.xcconfig"
-          printf '%s\n' 'CODE_SIGN_IDENTITY = -' 'CODE_SIGN_STYLE = Manual' 'DEVELOPMENT_TEAM =' 'PROVISIONING_PROFILE_SPECIFIER =' > "$config"
+          printf '%s\n' 'ARCHS = x86_64' 'CODE_SIGN_IDENTITY = -' 'CODE_SIGN_STYLE = Manual' 'DEVELOPMENT_TEAM =' 'PROVISIONING_PROFILE_SPECIFIER =' > "$config"
           XCODE_XCCONFIG_FILE="$config" flutter build macos --release
           app_path="build/macos/Build/Products/Release/LocalSend.app"
           lipo -verify_arch x86_64 "$app_path/Contents/MacOS/LocalSend"
