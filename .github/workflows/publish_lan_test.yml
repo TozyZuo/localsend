@@ -1,0 +1,90 @@
+name: Publish LAN discovery test packages
+
+on:
+  push:
+    branches: [codex/lan-packages-1.19]
+
+permissions:
+  contents: read
+
+concurrency: lan-discovery-test-release
+
+env:
+  RELEASE_TAG: v1.19.0-lan-test.1
+  MACOS_DMG: LocalSend-1.19.0-LAN-test-macos-intel.dmg
+  ANDROID_APK: LocalSend-1.19.0-LAN-test-android-arm32v7.apk
+
+jobs:
+  publish-macos:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: LocalSend-1.19.0-LAN-test-macos-intel
+          run-id: 46123803685
+          github-token: ${{ github.token }}
+      - name: Publish the verified Intel DMG
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -s "$MACOS_DMG"
+          if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" "$MACOS_DMG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --prerelease --title "LocalSend 1.19.0 LAN discovery test" \
+              --notes 'Manual refresh always runs IPv4 subnet discovery. The Intel macOS build is ad hoc signed and is not notarized. The 32-bit ARM Android build is separately installable and signed with a test key.'
+          fi
+
+  android-arm32:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      LOCALSEND_LAN_TEST: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: flutter-actions/setup-flutter@v4
+        with:
+          version: '3.41.9'
+          channel: stable
+      - name: Set up Android SDK and Rust
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          rustup toolchain install --profile minimal
+      - name: Remove proprietary dependencies
+        run: sh support/scripts/remove_proprietary_dependencies.sh
+      - name: Build and validate ARMv7 APK
+        working-directory: app
+        run: |
+          flutter build apk --release --target-platform android-arm --split-per-abi
+          apk="build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk"
+          unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && $3 == "libapp.so" {print $2}' | grep -Fx armeabi-v7a
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "package: name='org.localsend.localsend_app.lantest'"
+          cp "$apk" "$RUNNER_TEMP/$ANDROID_APK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lan-test-android-arm32
+          path: ${{ runner.temp }}/${{ env.ANDROID_APK }}
+          if-no-files-found: error
+
+  publish-android:
+    needs: [publish-macos, android-arm32]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lan-test-android-arm32
+      - name: Add the ARMv7 APK to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -s "$ANDROID_APK"
+          gh release upload "$RELEASE_TAG" "$ANDROID_APK" --repo "$GITHUB_REPOSITORY" --clobber
