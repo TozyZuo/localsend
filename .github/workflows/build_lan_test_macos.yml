@@ -40,7 +40,12 @@ jobs:
           printf '%s\n' 'ARCHS = x86_64' 'CODE_SIGN_IDENTITY = -' 'CODE_SIGN_STYLE = Manual' 'DEVELOPMENT_TEAM =' 'PROVISIONING_PROFILE_SPECIFIER =' > "$config"
           XCODE_XCCONFIG_FILE="$config" flutter build macos --release
           app_path="build/macos/Build/Products/Release/LocalSend.app"
-          lipo -verify_arch x86_64 "$app_path/Contents/MacOS/LocalSend"
+          lipo "$app_path/Contents/MacOS/LocalSend" -verify_arch x86_64
+          # The login helper is copied from a prebuilt archive. Sign it before
+          # refreshing the enclosing app's signature for the test build.
+          codesign --force --sign - --preserve-metadata=entitlements \
+            "$app_path/Contents/Library/LoginItems/LaunchAtLoginHelper.app"
+          codesign --force --sign - --preserve-metadata=entitlements "$app_path"
           codesign --verify --deep --strict "$app_path"
 
           mkdir -p "$RUNNER_TEMP/lan-test-dmg"
