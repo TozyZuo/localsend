@@ -1,0 +1,50 @@
+name: LAN discovery test package (macOS)
+
+on:
+  push:
+    branches: [codex/lan-discovery-1.19]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos-intel:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: flutter-actions/setup-flutter@v4
+        with:
+          version: "3.41.9"
+          channel: stable
+      - name: Set up Rust
+        run: rustup toolchain install --profile minimal
+      - name: Resolve Cargokit dependencies
+        working-directory: packages/localsend_isolates/rust_builder/cargokit/build_tool
+        run: flutter pub get
+      - name: Analyze and test
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+      - name: Build and package the ad hoc signed test app
+        working-directory: app
+        run: |
+          config="$RUNNER_TEMP/lan-test.xcconfig"
+          printf '%s\n' 'CODE_SIGN_IDENTITY = -' 'CODE_SIGN_STYLE = Manual' 'DEVELOPMENT_TEAM =' 'PROVISIONING_PROFILE_SPECIFIER =' > "$config"
+          XCODE_XCCONFIG_FILE="$config" flutter build macos --release
+          app_path="build/macos/Build/Products/Release/LocalSend.app"
+          lipo -verify_arch x86_64 "$app_path/Contents/MacOS/LocalSend"
+          codesign --verify --deep --strict "$app_path"
+
+          mkdir -p "$RUNNER_TEMP/lan-test-dmg"
+          ditto "$app_path" "$RUNNER_TEMP/lan-test-dmg/LocalSend.app"
+          hdiutil create -volname "LocalSend LAN Test" -srcfolder "$RUNNER_TEMP/lan-test-dmg" -format UDZO \
+            "$RUNNER_TEMP/LocalSend-1.19.0-LAN-test-macos-intel.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LocalSend-1.19.0-LAN-test-macos-intel
+          path: ${{ runner.temp }}/LocalSend-1.19.0-LAN-test-macos-intel.dmg
+          if-no-files-found: error

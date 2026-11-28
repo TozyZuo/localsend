@@ -8,11 +8,16 @@ import 'package:refena_flutter/refena_flutter.dart';
 
 /// Discovers devices in stages, cheapest first: multicast announcement and
 /// favorite probes right away, http-based discovery on the subnets only when
-/// nothing was confirmed within 1 second.
+/// nothing was confirmed within 1 second. An explicit refresh always scans
+/// the subnets because discovery may have found only some devices.
 class StartSmartScan extends AsyncGlobalAction {
   /// Maximum number of interfaces to scan.
   /// If there are more interfaces, the first ones will be used or the user needs to select one.
   static const maxInterfaces = 3;
+
+  final bool forceSubnetScan;
+
+  StartSmartScan({this.forceSubnetScan = false});
 
   @override
   Future<void> reduce() async {
@@ -20,17 +25,21 @@ class StartSmartScan extends AsyncGlobalAction {
     final settings = ref.read(settingsProvider);
     final networkInterfaces = ref.read(localIpProvider).localIps.take(maxInterfaces).toList();
 
-    await ref
-        .redux(nearbyDevicesProvider)
-        .dispatchAsync(
-          StartStagedScan(
-            favorites: favorites,
-            interfaces: networkInterfaces,
-            port: settings.port,
-            https: settings.https,
-            grace: const Duration(seconds: 1),
-          ),
-        );
+    final nearbyDevices = ref.redux(nearbyDevicesProvider);
+    await Future.wait<void>([
+      nearbyDevices.dispatchAsync(
+        StartStagedScan(
+          favorites: favorites,
+          interfaces: forceSubnetScan ? const [] : networkInterfaces,
+          port: settings.port,
+          https: settings.https,
+          grace: const Duration(seconds: 1),
+        ),
+      ),
+      if (forceSubnetScan)
+        for (final ip in networkInterfaces)
+          nearbyDevices.dispatchAsync(StartLegacyScan(port: settings.port, localIp: ip, https: settings.https)),
+    ]);
   }
 }
 

@@ -337,8 +337,12 @@ class _ScanButton extends StatelessWidget {
           reverse: true,
           child: CustomIconButton(
             onPressed: () async {
+              final scanState = context.ref.read(nearbyDevicesProvider);
+              if (scanState.runningIps.isNotEmpty) {
+                return;
+              }
               context.redux(nearbyDevicesProvider).dispatch(ClearFoundDevicesAction());
-              await context.global.dispatchAsync(StartSmartScan());
+              await context.global.dispatchAsync(StartSmartScan(forceSubnetScan: true));
             },
             child: Icon(Icons.sync, color: iconColor),
           ),
